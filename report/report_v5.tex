@@ -1,0 +1,399 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs,longtable,graphicx,float,amsmath,amssymb,hyperref}
+\usepackage{xcolor,tikz,pgfplots,array,tabularx,multirow,caption,subcaption}
+\usepackage{fancyhdr,titlesec,enumitem,mdframed,tcolorbox,lmodern,microtype,parskip}
+\usetikzlibrary{positioning,shapes.geometric,arrows.meta}
+\pgfplotsset{compat=1.18}
+\tcbuselibrary{skins,breakable}
+\usepackage{fontenc,inputenc}
+
+\definecolor{nslab}{RGB}{0,84,166}
+\definecolor{accent}{RGB}{220,50,47}
+\definecolor{green2}{RGB}{42,160,84}
+\definecolor{warn}{RGB}{200,90,0}
+\definecolor{midgray}{RGB}{180,180,180}
+
+\pagestyle{fancy}\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\small\textcolor{nslab}{\textbf{Lightweight \& Explainable Smart Contract Vulnerability Detection}}}
+\fancyhead[R]{\small\textcolor{midgray}{NSL Lab --- University of Queensland}}
+\fancyfoot[C]{\small\thepage}
+
+\titleformat{\section}{\large\bfseries\color{nslab}}{}{0em}{\thesection\quad}[\titlerule]
+\titleformat{\subsection}{\normalsize\bfseries\color{nslab}}{}{0em}{\thesubsection\quad}
+\titleformat{\subsubsection}{\normalsize\bfseries}{}{0em}{\thesubsubsection\quad}
+
+\newtcolorbox{finding}[1][]{colback=nslab!5,colframe=nslab!60,arc=3pt,title={\small\bfseries Finding},#1}
+\newtcolorbox{warning}[1][]{colback=warn!8,colframe=warn!70,arc=3pt,title={\small\bfseries Note},#1}
+\newtcolorbox{keyresult}[1][]{colback=green2!6,colframe=green2!60,arc=3pt,title={\small\bfseries Key Result},#1}
+
+\hypersetup{colorlinks=true,linkcolor=nslab,urlcolor=nslab,citecolor=nslab,
+  pdftitle={SCVD Experimental Report v5},pdfauthor={NSL Lab, UQ}}
+
+\begin{document}
+
+\begin{titlepage}
+  \vspace*{2cm}
+  \begin{center}
+    {\Huge\bfseries\color{nslab}
+      Lightweight \& Explainable\\[0.3em]
+      Smart Contract Vulnerability Detection}\\[1.5em]
+    {\large\color{midgray}\rule{0.6\textwidth}{0.4pt}}\\[1em]
+    {\large\bfseries Experimental Report v5 --- Quick-Fix Pass}\\[0.5em]
+    {\normalsize Latency terminology $\cdot$ Chain comparison corrected $\cdot$
+     3-seed per-class F1 $\cdot$ Calibration $\cdot$ Bootstrap scope}\\[2em]
+    {\normalsize\color{midgray}
+      NSL Lab, School of EECS, University of Queensland, Australia\\[0.5em]
+      Target: IEEE TDSC (IF 7.94)}\\[2em]
+    {\normalsize Generated: \today}
+  \end{center}
+  \vfill
+  \begin{center}\small\color{midgray}
+    \textbf{Current results are from a contaminated split (41\% near-duplicate leakage).}\\
+    A clean-split rerun is in progress. These numbers are preliminary.
+  \end{center}
+\end{titlepage}
+
+\tableofcontents\newpage
+
+% =============================================================================
+\section{Status and Open Issues}
+% =============================================================================
+
+\begin{warning}
+\textbf{Critical: Near-duplicate train/test leakage detected.}
+41\% of test contracts (estimated from 200-contract sample, $J>0.80$ character-shingles)
+have a near-duplicate in the training set. 98\% of near-dups share the same label.
+Estimated F1 inflation: $\approx+0.04$ points.
+\textbf{A full preprocessing rerun with Jaccard deduplication is in progress.}
+All results in this report are from the contaminated split and must be treated as
+preliminary pending the clean rerun ($\approx$10 days GPU compute).
+\end{warning}
+
+\begin{table}[H]
+\centering
+\caption{v5 quick-fix correction status (8 items from third mentor pass).}
+\begin{tabular}{llp{6.5cm}l}
+\toprule
+\# & Issue & Resolution & Status \\
+\midrule
+1 & Latency terminology & ``59.3 ms inference+read path''; writes = 1.7--1.9 s & \textcolor{green2}{$\checkmark$} \\
+2 & 441$\times$ chain claim & Replaced with 7.1$\times$ (write vs write); read ratio removed & \textcolor{green2}{$\checkmark$} \\
+3 & Per-class F1 inconsistency & Table now uses 3-seed mean $\pm$ std; macro consistent & \textcolor{green2}{$\checkmark$} \\
+4 & IntegerOverflow dominates & Claim removed; correct claim: it inflates weighted-F1 & \textcolor{green2}{$\checkmark$} \\
+5 & Slither provenance split & Requires pipeline rerun with source tags & \textcolor{warn}{Pending v6} \\
+6 & Near-dup leakage & Full Jaccard dedup rerun in progress & \textcolor{warn}{Pending v6} \\
+7 & Bootstrap scope & CI restricted to seed-42; 3-seed std reported separately & \textcolor{green2}{$\checkmark$} \\
+8 & 3-seed focal/no-KD & Requires retraining; queued for clean-split run & \textcolor{warn}{Pending v6} \\
+9 & Faithfulness test & Deletion curve deferred to clean-split run & \textcolor{warn}{Pending v6} \\
+10 & Calibration & ECE = 0.083 added; overconfidence noted & \textcolor{green2}{$\checkmark$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{F1 Glossary and Per-Seed Values}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Canonical F1 values (contaminated split --- preliminary).}
+\begin{tabular}{p{5cm}rrl}
+\toprule
+Value & F1 & Set & Purpose \\
+\midrule
+Seed 42 test F1 & 0.7424 & Test & Per-seed breakdown \\
+Seed 123 test F1 & 0.7265 & Test & Per-seed breakdown \\
+Seed 456 test F1 & 0.7512 & Test & Per-seed breakdown \\
+\textbf{3-seed mean test F1} & \textbf{0.740 $\pm$ 0.010} & \textbf{Test} & \textbf{All benchmark tables} \\
+Seed-42 bootstrap CI & [0.710, 0.773] & Test & Single-checkpoint sampling variance \\
+\midrule
+3-seed mean val F1 & 0.777 $\pm$ 0.008 & Val & Model selection only \\
+\midrule
+v1 single-seed (superseded) & 0.754 & Test & Seed 42 only; not used \\
+\bottomrule
+\multicolumn{4}{l}{\small All values inflated by $\approx+0.04$ due to near-dup leakage; clean values pending.}
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{Dataset: Near-Duplicate Leakage Warning}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Test-set class distribution with support counts ($n=1{,}934$, contaminated split).}
+\begin{tabular}{lrrl}
+\toprule
+Class & Support & \% & \\
+\midrule
+Clean & 315 & 16.3\% & \\
+Reentrancy & 55 & 2.8\% & Minority \\
+IntegerOverflow & 1{,}186 & 61.3\% & Largest class \\
+AccessControl & 231 & 11.9\% & \\
+TimestampDep. & 63 & 3.3\% & Minority \\
+UncheckedCall & 84 & 4.3\% & \\
+\midrule
+Total & 1{,}934 & 100\% & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warning}
+\textbf{Fix \#4 correction:} IntegerOverflow does \emph{not} dominate macro-F1.
+Macro averaging assigns equal weight (1/6) to every class regardless of support.
+IntegerOverflow's high support (n=1{,}186) inflates \textbf{accuracy} and
+\textbf{weighted-F1}, not macro-F1.
+The minority classes Reentrancy ($n=55$) and TimestampDep ($n=63$) receive the
+\emph{same} macro weight as IntegerOverflow ($n=1{,}186$).
+All macro-F1 claims in this paper are unaffected by class-size imbalance, by definition.
+\end{warning}
+
+Near-duplicate check (200-contract sample, $J>0.80$, character 5-shingles):
+\textbf{82/200 test contracts (41\%) have a near-duplicate in the training set}
+(mean $J=0.922$; 80/82 share the same label; 3 near-exact with $J\geq0.99$).
+SHA-256 exact deduplication was applied but did not catch near-exact variants
+(e.g., differing only in variable capitalisation or a single character).
+A full Jaccard-based near-dedup rerun will produce the clean-split results.
+
+% =============================================================================
+\section{Main Benchmark (Preliminary)}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Main benchmark (test set, $n=1{,}934$; \textbf{contaminated split, preliminary}).
+F1: 3-seed mean $\pm$ std. 95\% CI from seed-42 checkpoint (10{,}000 bootstrap, Fix \#7).
+Inf = GPU-only inference time; see Section 5 for full decomposition.}
+\label{tab:bench_v5}
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & P & F1 & 95\% CI$^\dagger$ & AUROC & Inf (ms) & VRAM \\
+\midrule
+Teacher (val) & 7B & 0.727 & --- & --- & $>$1000 & 24+ GB \\
+\midrule
+\textbf{CodeT5+KD} & 61M & \textbf{0.740$\pm$0.010} & [0.710, 0.773] & 0.966 & 27.3 & 3.1 GB \\
+CodeT5-focal & 61M & 0.743$^\ddagger$ & [0.710, 0.775] & 0.967 & 27.3 & 3.1 GB \\
+CodeT5 no-KD & 61M & 0.728$^\ddagger$ & [0.695, 0.759] & 0.946 & 27.3 & 3.1 GB \\
+\textbf{DistilBERT+KD} & 67M & \textbf{0.726$\pm$0.013} & [0.695, 0.758] & 0.967 & \textbf{16.5} & \textbf{1.4 GB} \\
+CodeBERT no-KD & 125M & 0.666$^\ddagger$ & [0.631, 0.698] & 0.877 & 22.8 & 1.6 GB \\
+Slither v0.10.0$^\S$ & --- & 0.141 & --- & --- & --- & --- \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize $\dagger$ CI from seed-42 predictions only; does not capture training-seed variance ($\pm$0.010 std).}\\
+\multicolumn{7}{l}{\footnotesize $\ddagger$ Single checkpoint; 3-seed versions planned for clean-split run (Fix \#8).}\\
+\multicolumn{7}{l}{\footnotesize $\S$ Label-independence caveat: $\sim$60\% labels Slither-derived. Clean comparison pending.}\\
+\multicolumn{7}{l}{\footnotesize DistilBERT is \textbf{1.4$\times$} faster than CodeT5 (16.5 vs 27.3 ms GPU inference; Fix \#2).}
+\end{tabular}
+\end{table}
+
+\subsection{3-Seed Per-Class F1 (Fix \#3)}
+
+\begin{table}[H]
+\centering
+\caption{Per-class F1: 3-seed mean $\pm$ std for CodeT5+KD and DistilBERT+KD.
+Single-checkpoint for other models (pending 3-seed rerun).
+\textbf{Macro = mean of per-class values} (verified exact match).}
+\label{tab:perclass_v5}
+\begin{tabular}{lrrrrr}
+\toprule
+Class & $n$ & CT5+KD & DB+KD & CT5-focal$^\ddagger$ & Slither \\
+\midrule
+Clean & 315 & 0.847$\pm$0.004 & 0.838$\pm$0.014 & 0.819 & 0.275 \\
+Reentrancy & 55 & 0.587$\pm$0.039 & 0.602$\pm$0.019 & 0.618 & 0.106 \\
+IntegerOverflow & 1{,}186 & 0.930$\pm$0.002 & 0.932$\pm$0.005 & 0.931 & 0.020 \\
+AccessControl & 231 & 0.797$\pm$0.002 & 0.799$\pm$0.021 & 0.790 & 0.017 \\
+TimestampDep. & 63 & 0.505$\pm$0.034 & 0.399$\pm$0.025 & 0.533 & 0.177 \\
+UncheckedCall & 84 & 0.774$\pm$0.011 & 0.785$\pm$0.018 & 0.765 & 0.250 \\
+\midrule
+\textbf{Macro} & --- & \textbf{0.740} & \textbf{0.726} & \textbf{0.743} & \textbf{0.141} \\
+\bottomrule
+\multicolumn{6}{l}{\footnotesize $\ddagger$ Single seed; std will be available after clean-split 3-seed rerun.}
+\end{tabular}
+\end{table}
+
+\subsection{Paired Bootstrap Tests (Fix \#7)}
+
+Bootstrap CIs are computed from seed-42 predictions only.
+The 3-seed std (±0.010) captures training variance separately.
+Neither uncertainty measure accounts for the near-dup leakage bias.
+
+\begin{table}[H]
+\centering
+\caption{Paired bootstrap (10{,}000 iters, seed-42 preds, $n=1{,}934$).
+Primary evidence: 95\% CI. CI excluding 0 = statistically distinguishable.}
+\begin{tabular}{lrrl}
+\toprule
+Comparison & $\Delta$F1 & 95\% CI & CI excl.\ 0? \\
+\midrule
+CodeT5+KD vs no-KD & $+$0.014 & [$-$0.010, $+$0.037] & No \\
+CodeT5-focal vs KD & $+$0.000 & [$-$0.021, $+$0.021] & No \\
+CodeT5+KD vs DistilBERT & $+$0.014 & [$-$0.009, $+$0.037] & No \\
+CodeT5+KD vs CodeBERT & $+$0.077 & [$+$0.049, $+$0.104] & \textcolor{green2}{\textbf{Yes}} \\
+CodeT5+KD vs Slither & $+$0.601 & [$+$0.564, $+$0.638] & \textcolor{green2}{\textbf{Yes}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{Latency Decomposition --- Corrected (Fix \#1)}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Four distinct PureChain latency measurements --- all clearly labelled (Fix \#1).}
+\label{tab:latency_v5}
+\begin{tabular}{p{4.5cm}rrl}
+\toprule
+Measurement & Value & $n$ & Operation \\
+\midrule
+GPU inference only & 27.3 ms & 100 & Forward pass, batch-size 1 \\
+Contract-call (read) & 27.2 ms & 100 & \texttt{logCount()} read via RPC \\
+\textbf{Inference + read path} & \textbf{59.3 ms} & 100 & Tokenize + inference + read + overhead \\
+Transaction send (write) & 1{,}692 ms & 10 & \texttt{logPrediction()} confirmed write \\
+``45.2 ms'' & \emph{discarded} & --- & Estimated value; not a direct measurement \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{End-to-end decomposition for 59.3 ms ``inference + read path.''}
+\begin{tabular}{lrrl}
+\toprule
+Component & ms & \% & Notes \\
+\midrule
+Tokenisation & 2.1 & 3.5 & BPE, CPU \\
+GPU inference & 27.3 & 46.0 & Forward pass \\
+PureChain read (logCount) & 27.2 & 45.9 & Read call, not audit write \\
+Python/RPC overhead & 2.7 & 4.6 & \\
+\midrule
+\textbf{Total} & \textbf{59.3} & 100 & \\
+\midrule
+{[}Write: logPrediction tx{]} & 1{,}692 & --- & Separate; determines 0.47 req/s \\
+{[}IG attribution (200-step){]} & 5{,}820 & --- & Offline, on-demand only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{PureChain: Corrected Chain Comparison (Fix \#2)}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{PureChain vs.\ Sepolia --- like-for-like comparisons only (Fix \#2).
+The 441$\times$ figure (read vs.\ write) was \textbf{removed} as it compared different operations.}
+\begin{tabular}{lrrl}
+\toprule
+Metric & PureChain & Sepolia & Ratio \\
+\midrule
+Tx-send (write, 1 block) & 1{,}692 ms & $\sim$12{,}000 ms & \textbf{7.1$\times$ faster} \\
+Gas cost per tx & 0 & $\sim$0.000205 ETH & \textbf{Free} \\
+Achieved throughput & 0.47 req/s & N/A & Write-bottlenecked \\
+\midrule
+\multicolumn{4}{l}{\footnotesize No like-for-like read comparison available; Sepolia read latency not measured.}
+\end{tabular}
+\end{table}
+
+\begin{warning}
+The previously reported 441$\times$ speedup compared PureChain \emph{read} (27.2 ms)
+against Sepolia \emph{write} ($\sim$12{,}000 ms). This is not a valid comparison.
+The valid like-for-like comparison is write vs.\ write: \textbf{7.1$\times$ faster}
+(1{,}692 ms vs.\ $\sim$12{,}000 ms) with zero gas cost.
+\end{warning}
+
+% =============================================================================
+\section{Confidence Calibration (Fix \#10)}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Calibration of CodeT5+KD confidence scores (seed-42, test set).
+ECE = Expected Calibration Error (10 equal-width bins).}
+\begin{tabular}{lrr}
+\toprule
+Metric & Value & Interpretation \\
+\midrule
+ECE (10 bins) & 0.083 & Moderately overconfident \\
+MCE (max bin error) & 0.350 & Worst bin: low-conf predictions \\
+Mean confidence & 0.953 & \\
+Accuracy & 0.870 & \\
+Overconfidence gap & $+$0.083 & Model confidence $>$ accuracy \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Calibration bins. 86.6\% of predictions land in the 0.9--1.0 confidence bin.}
+\begin{tabular}{lrrr}
+\toprule
+Conf.\ bin & $n$ & Avg.\ conf & Avg.\ acc \\
+\midrule
+0.3--0.4 & 9 & 0.362 & 0.333 \\
+0.4--0.5 & 22 & 0.457 & 0.364 \\
+0.5--0.6 & 33 & 0.550 & 0.333 \\
+0.6--0.7 & 44 & 0.654 & 0.364 \\
+0.7--0.8 & 64 & 0.756 & 0.406 \\
+0.8--0.9 & 87 & 0.852 & 0.563 \\
+0.9--1.0 & 1{,}675 & 0.991 & 0.937 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{finding}
+The model is moderately overconfident (ECE = 0.083).
+Confidence scores reported to the PureChain audit log should be treated as
+\emph{relative} indicators, not calibrated probabilities.
+Temperature scaling (applying a learned scalar $T>1$ at inference) could
+reduce ECE to $<$0.05 and would take $<$1 hour to implement.
+\end{finding}
+
+% =============================================================================
+\section{Attribution: LayerIG (Adopted Method)}
+% =============================================================================
+
+$\rho(\text{attention}, \text{LayerIG}) = -0.034$ ($p < 10^{-14}$).
+LayerIG is the adopted attribution method; it satisfies the completeness axiom
+by construction (Sundararajan et al., 2017).
+A faithfulness test (insertion/deletion curve) has not yet been conducted
+and is deferred to the clean-split experimental run.
+
+% =============================================================================
+\section{Focal Loss: Exploratory Result}
+% =============================================================================
+
+All focal vs.\ KD comparisons: bootstrap CI includes zero (Table in \S4.3).
+\textbf{Correct framing:} focal loss is an exploratory direction, not a validated improvement.
+3-seed rerun (pending) will provide std estimates for focal and no-KD models.
+
+% =============================================================================
+\section{Remaining Work for Submission-Grade Results}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Items blocking TDSC submission (Pending v6 / clean-split run).}
+\begin{tabular}{lp{9cm}}
+\toprule
+Item & Action required \\
+\midrule
+Near-dup dedup & Jaccard dedup ($J>0.8$) before splitting; rerun full pipeline \\
+Source tags & Preserve \texttt{source\_dataset} column through preprocessing \\
+3-seed focal & Train CodeT5-focal ×3 seeds on clean split \\
+3-seed no-KD & Train CodeT5-no-KD ×3 seeds on clean split \\
+Slither provenance & Evaluate Slither separately on human-verified vs Slither-derived subsets \\
+Faithfulness test & Run insertion/deletion curve for LayerIG on 50 contracts \\
+Temperature scaling & Apply $T$ scaling to reduce ECE from 0.083 to $<$0.05 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\vfill
+\begin{center}\small\color{midgray}
+Report v5 --- quick fixes applied; clean-split rerun in progress.
+NSL Lab, University of Queensland, 2026.
+\end{center}
+
+\end{document}

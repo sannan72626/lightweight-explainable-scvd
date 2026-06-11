@@ -1,0 +1,70 @@
+# Environment & secrets
+.env
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+venv/
+.venv/
+*.egg-info/
+dist/
+build/
+
+# Model weights (large binaries — use HuggingFace Hub instead)
+models/teacher/
+models/student/
+teacher_logits/train_logits.pt
+
+# Data (raw contracts — copyright; distribute index files only)
+data/raw/
+data/processed/
+
+# Results (regenerate via reproduce.sh)
+results/benchmark_table.csv
+results/ablation_results.json
+results/purechain_performance.json
+results/attention_heatmaps/
+results/ig_attributions/
+results/purechain_logs/
+
+# Misc
+.DS_Store
+*.log
+*.tmp
+
+# ── Added for clean reproducibility-only push ────────────────────────────────
+# Accidental empty files from pip-redirect typos (=0.10.0, =1.4.0, ...)
+=*
+
+# All model weights & checkpoints (regenerate via training pipeline)
+models/
+teacher_logits/
+teacher_logits_contaminated/
+*.safetensors
+*.bin
+*.pt
+
+# Processed splits & SMOTE artifacts (regenerate via preprocess.py / clean_resplit.py)
+data/splits/
+data/splits_clean/
+*.pkl
+
+# Contaminated-run backups (superseded)
+results_contaminated/
+
+# Virtualenv
+venv/
+results/
+!results/fig_*.png
+
+# LaTeX build artifacts
+*.aux
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg

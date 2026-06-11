@@ -1,0 +1,42 @@
+# PyTorch — install separately with CUDA index (see CLAUDE.md Step 2)
+# pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+
+# Core ML
+transformers==4.44.2
+peft>=0.10.0
+bitsandbytes>=0.43.0
+accelerate==0.34.0
+datasets>=2.18.0
+
+# Explainability
+captum>=0.7.0
+
+# Imbalance handling
+imbalanced-learn>=0.12.0
+scikit-learn>=1.4.0
+
+# Statistics
+scipy>=1.12.0
+
+# Visualisation
+matplotlib>=3.8.0
+seaborn>=0.13.0
+
+# Utilities
+tqdm
+pyyaml
+python-dotenv
+numpy>=1.26.0
+
+# PureChain
+purechainlib==2.1.7
+
+# Solidity compiler
+py-solc-x
+
+# Optional: deep symbolic execution
+# mythril==0.24.8
+
+# Dataset download helpers
+requests
+gitpython

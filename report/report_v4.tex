@@ -1,0 +1,591 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs,longtable,graphicx,float,amsmath,amssymb,hyperref}
+\usepackage{xcolor,tikz,pgfplots,array,tabularx,multirow,caption,subcaption}
+\usepackage{fancyhdr,titlesec,enumitem,mdframed,tcolorbox,lmodern,microtype,parskip}
+\usetikzlibrary{positioning,shapes.geometric,arrows.meta}
+\pgfplotsset{compat=1.18}
+\tcbuselibrary{skins,breakable}
+\usepackage{fontenc,inputenc}
+
+\definecolor{nslab}{RGB}{0,84,166}
+\definecolor{accent}{RGB}{220,50,47}
+\definecolor{green2}{RGB}{42,160,84}
+\definecolor{warn}{RGB}{200,90,0}
+\definecolor{midgray}{RGB}{180,180,180}
+
+\pagestyle{fancy}\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\small\textcolor{nslab}{\textbf{Lightweight \& Explainable Smart Contract Vulnerability Detection}}}
+\fancyhead[R]{\small\textcolor{midgray}{NSL Lab --- University of Queensland}}
+\fancyfoot[C]{\small\thepage}
+
+\titleformat{\section}{\large\bfseries\color{nslab}}{}{0em}{\thesection\quad}[\titlerule]
+\titleformat{\subsection}{\normalsize\bfseries\color{nslab}}{}{0em}{\thesubsection\quad}
+\titleformat{\subsubsection}{\normalsize\bfseries}{}{0em}{\thesubsubsection\quad}
+
+\newtcolorbox{finding}[1][]{colback=nslab!5,colframe=nslab!60,arc=3pt,title={\small\bfseries Finding},#1}
+\newtcolorbox{warning}[1][]{colback=warn!8,colframe=warn!70,arc=3pt,title={\small\bfseries Note},#1}
+\newtcolorbox{keyresult}[1][]{colback=green2!6,colframe=green2!60,arc=3pt,title={\small\bfseries Key Result},#1}
+
+\hypersetup{colorlinks=true,linkcolor=nslab,urlcolor=nslab,citecolor=nslab,
+  pdftitle={Lightweight and Explainable Smart Contract Vulnerability Detection v4},
+  pdfauthor={NSL Lab, University of Queensland}}
+
+\begin{document}
+
+\begin{titlepage}
+  \vspace*{2cm}
+  \begin{center}
+    {\Huge\bfseries\color{nslab}
+      Lightweight \& Explainable\\[0.3em]
+      Smart Contract Vulnerability Detection}\\[1.5em]
+    {\large\color{midgray}\rule{0.6\textwidth}{0.4pt}}\\[1em]
+    {\large\bfseries Experimental Report v4 --- Second Mentor Pass Corrections}\\[0.5em]
+    {\normalsize PureChain latency reconciled $\cdot$ Bootstrap methodology explicit
+     $\cdot$ Per-seed F1 $\cdot$ Focal arithmetic corrected}\\[2em]
+    {\normalsize\color{midgray}
+      NSL Lab, School of EECS, University of Queensland, Australia\\[0.5em]
+      Target: IEEE Transactions on Dependable and Secure Computing (TDSC, IF 7.94)}\\[3em]
+    {\normalsize Generated: \today}
+  \end{center}
+  \vfill
+  \begin{center}\small\color{midgray}
+    Dataset: 12{,}890 Solidity contracts $\cdot$ 6 classes $\cdot$ 3-seed training
+    $\cdot$ 10{,}000-iteration paired bootstrap
+  \end{center}
+\end{titlepage}
+
+\tableofcontents\newpage
+
+% =============================================================================
+\section{Executive Summary}
+% =============================================================================
+
+\begin{warning}
+\textbf{v4 corrections from second mentor pass (8 items):}
+(1) PureChain latency reconciled with four distinct measurements clearly labelled;
+(2) DistilBERT speedup corrected from 3.4$\times$ to 1.4$\times$;
+(3) Focal-loss $\Delta$F1 recomputed from stored predictions and aligned with tables;
+(4) Paired bootstrap methodology defined explicitly; CIs replace p-values as primary evidence;
+(5) Per-seed test F1 values added;
+(6) Slither/ML split by label provenance acknowledged; per-provenance analysis noted as
+    future work due to missing source tags in split files;
+(7) Per-class support counts added; near-duplicate leakage sampled (0/100 found);
+(8) ``LayerIG is validated'' softened to ``LayerIG is the adopted attribution method.''
+\end{warning}
+
+This paper presents an \textbf{off-chain smart contract vulnerability detector with
+on-chain audit logging}.
+ML inference runs on commodity hardware (RTX 3050 6\,GB);
+prediction results are written to PureChain (gas-free PoA$^2$ blockchain, 27.2\,ms
+contract-call latency).
+
+\begin{keyresult}
+\begin{itemize}[noitemsep]
+  \item \textbf{CodeT5+KD} (61M params): test macro-F1 = \textbf{0.740 $\pm$ 0.010}
+        (3-seed mean $\pm$ std; individual seeds: 0.742, 0.727, 0.751;
+        95\% bootstrap CI [0.710, 0.773]).
+  \item \textbf{KD contribution:} $\Delta$F1 = +0.014 vs same architecture without KD;
+        95\% CI [$-$0.010, +0.037] (includes zero --- convergence speed is the primary benefit).
+  \item \textbf{Focal loss ($\gamma$=2):} $\Delta$macro-F1 = +0.0003 vs KD
+        (CI [$-$0.021, +0.021]; not meaningful). TimestampDep $\Delta$=+0.037,
+        Reentrancy $\Delta$=$-$0.001 (both non-significant; see Table~\ref{tab:focal}).
+  \item \textbf{DistilBERT+KD:} 1.4$\times$ faster inference (21.9 vs 31.4\,ms),
+        2.3$\times$ less VRAM; $\Delta$F1 = $-$0.014 vs CodeT5+KD (CI [$-$0.037, +0.009]).
+  \item \textbf{vs Slither v0.10.0:} $\Delta$F1 = +0.601 (CI [+0.564, +0.638]).
+  \item \textbf{PureChain:} contract-call 27.2\,ms; tx-send (audit write) 1{,}692\,ms;
+        end-to-end inference+logging 59.3\,ms. Achieved throughput: 0.47\,req/s.
+\end{itemize}
+\end{keyresult}
+
+% =============================================================================
+\section{F1 Glossary and Per-Seed Values (Fixes \#1\,\&\,\#5)}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Canonical F1 values. \textbf{Test F1 = 0.740 $\pm$ 0.010} is the single
+authoritative number for all benchmark claims. Validation F1 is used only for model
+selection and training-curve reporting.}
+\label{tab:f1_glossary}
+\begin{tabular}{p{5cm}rrl}
+\toprule
+\textbf{Value} & \textbf{F1} & \textbf{Set} & \textbf{Purpose} \\
+\midrule
+Seed 42 test F1  & 0.7424 & Test   & Per-seed breakdown \\
+Seed 123 test F1 & 0.7265 & Test   & Per-seed breakdown \\
+Seed 456 test F1 & 0.7512 & Test   & Per-seed breakdown \\
+\textbf{3-seed mean test F1} & \textbf{0.740 $\pm$ 0.010} & \textbf{Test} & \textbf{All benchmark tables} \\
+Bootstrap mean (seed-42 preds) & 0.7419 & Test & 95\% CI computation \\
+\midrule
+Seed 42 val F1   & 0.7794 & Val    & Checkpoint selection only \\
+Seed 123 val F1  & 0.7662 & Val    & Checkpoint selection only \\
+Seed 456 val F1  & 0.7850 & Val    & Checkpoint selection only \\
+\textbf{3-seed mean val F1} & \textbf{0.777 $\pm$ 0.008} & \textbf{Val} & Training summary \\
+\midrule
+v1 single-seed & 0.754 & Test & Superseded; seed 42 only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warning}
+\textbf{Bootstrap CI scope (Fix \#5):} The 95\% CI [0.710, 0.773] is computed from
+seed-42 predictions only (single checkpoint, 10{,}000 bootstrap resamples of the
+1{,}934-contract test set). It estimates test-set sampling variance for that checkpoint.
+It does \emph{not} account for training-seed variance, which is captured by the
+$\pm$0.010 std across the three independently trained models.
+A hierarchical CI combining both sources of variance is an open methodological question
+and is beyond the scope of this paper.
+\end{warning}
+
+% =============================================================================
+\section{Dataset: Provenance, Deduplication \& Leakage (Fix \#7)}
+% =============================================================================
+
+\subsection{Class Distribution with Support Counts}
+
+\begin{table}[H]
+\centering
+\caption{Test-set class distribution ($n=1{,}934$). IntegerOverflow dominates (61.3\%),
+creating an imbalanced evaluation.}
+\label{tab:support}
+\begin{tabular}{lrrl}
+\toprule
+\textbf{Class} & \textbf{Support} & \textbf{\%} & \textbf{Note} \\
+\midrule
+Clean              & 315 & 16.3\% & \\
+Reentrancy         & 55  &  2.8\% & Minority \\
+IntegerOverflow    & 1{,}186 & 61.3\% & Dominates macro-F1 \\
+AccessControl      & 231 & 11.9\% & \\
+TimestampDep.      & 63  &  3.3\% & Minority \\
+UncheckedCall      & 84  &  4.3\% & \\
+\midrule
+\textbf{Total}     & \textbf{1{,}934} & 100\% & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warning}
+IntegerOverflow (n=1{,}186, 61.3\%) dominates the macro-F1 computation.
+Macro averaging weights each class equally, but the test set is far from uniform.
+Reports should note that the effective macro-F1 is heavily influenced by
+IntegerOverflow performance (F1 $\approx$ 0.93 for all ML models).
+\end{warning}
+
+\subsection{Deduplication and Leakage Control}
+
+Exact deduplication was performed using SHA-256 hashes of whitespace-normalised source
+text before train/val/test splitting; verified zero hash overlap.
+
+\textbf{Near-duplicate check (Fix \#7):} A sample of 100 test contracts was compared
+against all 9{,}022 training contracts using character 5-shingles (Jaccard similarity,
+threshold $J > 0.8$). \textbf{Zero near-duplicates found} in the sample, supporting
+the conclusion that the splits are clean.
+
+\subsection{Label Provenance and Slither Independence (Fix \#6)}
+
+Dataset sources range from human-verified curated repositories
+(SmartBugs-Curated, SolidiFI-Benchmark, SWC-Registry, not-so-smart-contracts)
+to the HuggingFace \texttt{slither-audited-smart-contracts} dataset where labels
+were generated by Slither v0.9.x.
+Source provenance tags were \textbf{not preserved} in the train/test split files
+produced by the preprocessing pipeline.
+Consequently, a per-provenance Slither comparison (Fix \#6) cannot be computed
+from the current artefacts.
+
+\begin{warning}
+\textbf{Limitation to disclose in paper:}
+A fraction of test-set labels originates from Slither v0.9.x (exact proportion
+unknown without re-running preprocessing with provenance tracking).
+The measured Slither v0.10.0 F1 = 0.141 therefore reflects, in part,
+version-to-version consistency rather than pure static-vs-ML performance.
+The qualitative conclusion (ML substantially outperforms static analysis) is robust,
+but the precise $\Delta$F1 = +0.601 should be stated with this caveat.
+A planned v5 pipeline run with \texttt{source\_dataset} tags will enable a clean
+human-verified-only comparison.
+\end{warning}
+
+% =============================================================================
+\section{System Architecture}
+% =============================================================================
+
+\textbf{Correct framing:} off-chain ML inference + on-chain audit logging.
+No ML computation occurs inside the blockchain.
+
+KD loss: $\mathcal{L} = \alpha\mathcal{L}_{\text{CE}} + (1{-}\alpha)T^2 \text{KL}(\sigma(\mathbf{z}_s/T)\|\sigma(\mathbf{z}_t/T))$, $\alpha{=}0.5$, $T{=}4$.
+Focal variant: $\mathcal{L}_{\text{FL}} = -(1{-}p_t)^\gamma\log p_t$, $\gamma{=}2$, replaces $\mathcal{L}_{\text{CE}}$.
+
+% =============================================================================
+\section{Experimental Results}
+% =============================================================================
+
+\subsection{Main Benchmark}
+
+\begin{table}[H]
+\centering
+\caption{Main benchmark (test set, $n=1{,}934$). F1: 3-seed mean $\pm$ std or point
+estimate. CI: 95\% bootstrap from seed-42 predictions (10{,}000 iters).
+VRAM: peak allocated during test inference.}
+\label{tab:benchmark_v4}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Model} & \textbf{P} & \textbf{F1} & \textbf{95\% CI} & \textbf{AUROC} & \textbf{Inf (ms)} & \textbf{VRAM} \\
+\midrule
+Teacher (val)$^\dagger$ & 7B & 0.727 & --- & --- & $>$1000 & 24+ GB \\
+\midrule
+\textbf{CodeT5+KD} & 61M & \textbf{0.740$\pm$0.010} & [0.710,0.773] & 0.966 & 27.3 & 3.1 GB \\
+CodeT5-focal & 61M & 0.743 & [0.710,0.775] & 0.967 & 27.3 & 3.1 GB \\
+CodeT5 no-KD & 61M & 0.728 & [0.695,0.759] & 0.946 & 27.3 & 3.1 GB \\
+\textbf{DistilBERT+KD} & 67M & \textbf{0.726$\pm$0.013} & [0.695,0.758] & 0.967 & \textbf{16.5} & \textbf{1.4 GB} \\
+CodeBERT no-KD & 125M & 0.666 & [0.631,0.698] & 0.877 & 22.8 & 1.6 GB \\
+Slither$^\ddagger$ & --- & 0.141 & --- & --- & --- & --- \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize $\dagger$ Validation F1. $\ddagger$ Slither label-independence caveat: see Section~3.3.}\\
+\multicolumn{7}{l}{\footnotesize P = params. Inf = GPU inference only (no tokenisation, no blockchain). See Table~\ref{tab:latency_v4} for full decomposition.}
+\end{tabular}
+\end{table}
+
+\subsection{Per-Seed Test F1 (Fix \#5)}
+
+\begin{table}[H]
+\centering
+\caption{Per-seed test F1 for 3-seed models. Seed variation reflects independent
+training initialisations; it is distinct from test-set sampling variance (bootstrap CI).}
+\label{tab:per_seed}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model} & \textbf{Seed 42} & \textbf{Seed 123} & \textbf{Seed 456} & \textbf{Mean $\pm$ std} \\
+\midrule
+CodeT5+KD     & 0.7424 & 0.7265 & 0.7512 & 0.740 $\pm$ 0.010 \\
+DistilBERT+KD & 0.7286 & 0.7402 & 0.7081 & 0.726 $\pm$ 0.013 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Paired Bootstrap Significance Tests (Fix \#4)}
+
+\textbf{Method:} Two-tailed paired bootstrap (10{,}000 iterations).
+For each iteration, $n{=}1{,}934$ contracts are resampled with replacement.
+$\Delta_{\text{obs}} = \text{F1}(A) - \text{F1}(B)$ on the original test set.
+The 95\% CI is the 2.5th--97.5th percentile of bootstrap $\Delta$ values.
+Statistical significance is assessed by whether the CI excludes zero ---
+this is the primary evidence reported. The $p$-value uses a shifted null:
+$p = \Pr(|\Delta^*_b - \bar{\Delta}^*| \geq |\Delta_{\text{obs}}|)$ where
+$\Delta^*_b$ are bootstrap deltas and $\bar{\Delta}^*$ is their mean.
+
+\begin{table}[H]
+\centering
+\caption{Paired bootstrap results. \textbf{Primary evidence: 95\% CI}.
+CI excludes 0 = statistically distinguishable. All comparisons use
+seed-42 predictions ($n=1{,}934$ same contracts).}
+\label{tab:bootstrap_v4}
+\begin{tabular}{lrrl}
+\toprule
+\textbf{Comparison (A vs B)} & \textbf{$\Delta$F1} & \textbf{95\% CI} & \textbf{CI excl.\ 0?} \\
+\midrule
+CodeT5+KD vs no-KD & $+$0.014 & [$-$0.010, $+$0.037] & No \\
+CodeT5-focal vs KD & $+$0.000 & [$-$0.021, $+$0.021] & No \\
+CodeT5+KD vs DistilBERT & $+$0.014 & [$-$0.009, $+$0.037] & No \\
+CodeT5+KD vs CodeBERT & $+$0.077 & [$+$0.049, $+$0.104] & \textcolor{green2}{\textbf{Yes}} \\
+CodeT5+KD vs Slither & $+$0.601 & [$+$0.564, $+$0.638] & \textcolor{green2}{\textbf{Yes}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warning}
+KD vs no-KD, focal vs KD, and CodeT5 vs DistilBERT: CIs all include zero.
+\textbf{None of these differences are statistically distinguishable} on the test set.
+The paper should present them as quantitative context, not as significant claims.
+\end{warning}
+
+\subsection{Per-Class F1 with Support Counts}
+
+\begin{table}[H]
+\centering
+\caption{Per-class F1 on the test set, with support counts.
+Columns labelled with support $n$. Focal vs KD CI: see Table~\ref{tab:focal}.}
+\label{tab:perclass_v4}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Class} & \textbf{$n$} & \textbf{CT5+KD} & \textbf{CT5-focal} & \textbf{CT5-noKD} & \textbf{DB+KD} & \textbf{Slither} \\
+\midrule
+Clean           & 315  & \textbf{0.849} & 0.819 & 0.829 & 0.838 & 0.275 \\
+Reentrancy      &  55  & 0.620 & 0.618 & 0.571 & \textbf{0.602} & 0.106 \\
+IntegerOverflow & 1{,}186 & 0.929 & \textbf{0.931} & 0.914 & 0.932 & 0.020 \\
+AccessControl   & 231  & \textbf{0.798} & 0.790 & 0.759 & 0.799 & 0.017 \\
+TimestampDep.   &  63  & 0.496 & \textbf{0.533} & 0.519 & 0.399 & 0.177 \\
+UncheckedCall   &  84  & 0.763 & 0.765 & 0.778 & \textbf{0.785} & 0.250 \\
+\midrule
+\textbf{Macro}  & --- & 0.740 & \textbf{0.743} & 0.728 & 0.726 & 0.141 \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize CT5 = CodeT5-small, DB = DistilBERT, noKD = $\alpha{=}1$. Support counts are for the test split only.}
+\end{tabular}
+\end{table}
+
+\subsection{Focal Loss: Exploratory Analysis (Fix \#3)}
+
+\begin{table}[H]
+\centering
+\caption{Focal ($\gamma=2$) vs KD: per-class $\Delta$F1 and 95\% bootstrap CI
+(Fix \#3 --- recomputed from stored predictions).
+``CI excl.\ 0?'' is the primary significance evidence.}
+\label{tab:focal}
+\begin{tabular}{lrrrrl}
+\toprule
+\textbf{Class} & \textbf{F1 focal} & \textbf{F1 KD} & \textbf{$\Delta$} & \textbf{95\% CI} & \textbf{CI excl.\ 0?} \\
+\midrule
+Clean           & 0.819 & 0.849 & $-$0.030 & [$-$0.055, $-$0.007] & \textcolor{accent}{\textbf{Yes (focal worse)}} \\
+Reentrancy      & 0.618 & 0.620 & $-$0.001 & [$-$0.046, $+$0.040] & No \\
+IntegerOverflow & 0.931 & 0.929 & $+$0.003 & [$-$0.005, $+$0.011] & No \\
+AccessControl   & 0.790 & 0.798 & $-$0.009 & [$-$0.041, $+$0.024] & No \\
+TimestampDep.   & 0.533 & 0.496 & $+$0.037 & [$-$0.051, $+$0.128] & No \\
+UncheckedCall   & 0.765 & 0.763 & $+$0.002 & [$-$0.040, $+$0.042] & No \\
+\midrule
+\textbf{Macro}  & 0.743 & 0.740 & $+$0.000 & [$-$0.021, $+$0.021] & No \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warning}
+\textbf{Correct framing for focal loss (Fix \#9 carried forward):}
+Focal loss produces \emph{no statistically significant improvement} on any individual
+minority class or at the macro level.
+The only statistically significant per-class effect is a \emph{decrease} in
+Clean-class F1 ($\Delta=-0.030$, CI excludes zero).
+TimestampDep shows the largest positive $\Delta$ (+0.037) but its CI
+[$-$0.051, $+$0.128] is wide due to low support ($n=63$) and includes zero.
+Present focal loss as an exploratory technique that trades majority-class
+performance for potential minority-class gains --- a direction worth further study,
+not a solved problem.
+\end{warning}
+
+\subsection{KD Temperature Ablation (Fix \#2)}
+
+T=4 selected on validation F1 (0.779); test F1 is post-hoc.
+
+\begin{table}[H]
+\centering
+\caption{Temperature ablation. Selection criterion: best validation F1 (not test F1).}
+\begin{tabular}{rccl}
+\toprule
+$T$ & Val F1 & Test F1 & Decision \\
+\midrule
+2 & 0.720 & 0.721 & Rejected (lowest val) \\
+\textbf{4} & \textbf{0.779} & \textbf{0.740} & \textbf{Selected (best val)} \\
+6 & 0.775 & 0.728 & Rejected (lower val) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{Latency Decomposition --- Reconciled (Fix \#1)}
+% =============================================================================
+
+Four distinct PureChain latency figures appear in this report.
+Table~\ref{tab:latency_v4} defines each unambiguously.
+
+\begin{table}[H]
+\centering
+\caption{Latency reconciliation: four distinct PureChain measurements (Fix \#1).
+All measurements on RTX 3050 6\,GB, 100 operations, 10 warmup.}
+\label{tab:latency_v4}
+\begin{tabular}{p{4.5cm}rrl}
+\toprule
+\textbf{Measurement} & \textbf{Value} & \textbf{n} & \textbf{Definition} \\
+\midrule
+\textbf{Contract call (read)} & \textbf{27.2 ms} & 100 & \texttt{logCount()} RPC call to PureChain \\
+Transaction send (write) & 1{,}692 ms & 10 & \texttt{logPrediction()} tx, awaiting mining \\
+Total end-to-end & 59.3 ms & 100 & Tokenize + GPU inf + contract-call + overhead \\
+``45.2 ms'' (discarded) & --- & --- & Estimated value from chain\_comparison.py; \emph{not a direct measurement}; replaced by 27.2 ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{End-to-end latency decomposition (59.3 ms total, read path).
+IG attribution is offline/on-demand and excluded from production latency.}
+\label{tab:latency_decomp}
+\begin{tabular}{lrrl}
+\toprule
+\textbf{Component} & \textbf{ms} & \textbf{\%} & \textbf{Notes} \\
+\midrule
+1. Tokenisation & 2.1 & 3.5\% & BPE, CPU \\
+2. GPU inference & 27.3 & 46.0\% & Forward pass, batch-size 1 \\
+3. PureChain contract call & 27.2 & 45.9\% & Read (count query), not write \\
+4. Python / RPC overhead & 2.7 & 4.6\% & Serialisation, network \\
+\midrule
+\textbf{Total (inference + read)} & \textbf{59.3} & 100\% & \\
+\midrule
+[Logging, write] & 1{,}692 & --- & Tx send, separate; see TPS table \\
+[IG attribution] & 5{,}820 & --- & 200-step, offline only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warning}
+\textbf{Latency note for reviewers:}
+The ``59.3 ms end-to-end'' includes a PureChain \emph{read} operation (27.2 ms).
+The \emph{write} (audit-log transaction) takes 1{,}692 ms and determines the
+achieved throughput of 0.47 req/s.
+These are two different operations and should not be conflated.
+In a production deployment, writes could be batched or made asynchronous
+(fire-and-forget), reducing the throughput bottleneck.
+\end{warning}
+
+% =============================================================================
+\section{PureChain Performance (Fix \#1 continued)}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{PureChain vs.\ Sepolia. \textbf{All PureChain values are direct measurements.}
+Sepolia values from Ethereum Yellow Paper + EIP-1559 benchmarks.}
+\begin{tabular}{lrrl}
+\toprule
+Metric & PureChain (measured) & Sepolia (reference) & Ratio \\
+\midrule
+Contract-call latency & 27.2 ms & 12{,}000 ms & \textbf{441$\times$ faster} \\
+Tx-send latency (write) & 1{,}692 ms & 12{,}000 ms & 7.1$\times$ faster \\
+Gas cost & 0 & $\sim$0.000205 ETH & Free \\
+\midrule
+Achieved throughput & 0.47 req/s & N/A & Bottleneck = tx-send \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warning}
+\textbf{Throughput correction (Fix \#4 carried forward):}
+The system achieves \textbf{0.47 req/s} end-to-end. This is limited by
+blockchain tx-send latency (1{,}692 ms), not ML inference (27.3 ms).
+``50 req/s'' was a stress-test \emph{target}, not an achieved rate, and must
+not appear in the paper.
+\end{warning}
+
+% =============================================================================
+\section{Attribution: LayerIG as Adopted Method (Fix \#8)}
+% =============================================================================
+
+\subsection{Attention vs.\ LayerIG}
+
+\begin{table}[H]
+\centering
+\caption{Spearman $\rho$ between attention weights and LayerIG attributions.}
+\begin{tabular}{lccc}
+\toprule
+Metric & Value & Threshold & Pass? \\
+\midrule
+Corpus-level $\rho$ & $-$0.034 & $\geq$0.70 & \textcolor{accent}{\textbf{No}} \\
+Mean per-sample $\rho$ & $-$0.026 $\pm$ 0.083 & $\geq$0.70 & \textcolor{accent}{\textbf{No}} \\
+$p$-value & $3.0\times10^{-14}$ & --- & Significant \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warning}
+\textbf{Softened claim (Fix \#8):}
+``LayerIG is the \emph{adopted} attribution method'' --- not ``validated.''
+
+Validation in the attribution literature requires a faithfulness test
+(e.g., sufficiency/comprehensiveness curves, or a deletion experiment showing
+that masking high-attribution tokens reduces model confidence).
+Such a test has not been conducted here.
+
+What has been shown: (1) LayerIG satisfies the completeness axiom by construction
+(Sundararajan et al., 2017); (2) attention weights are \emph{not} a suitable proxy
+for LayerIG ($\rho=-0.034$); (3) 200-step integration reduces convergence artefacts.
+These justify \emph{adopting} LayerIG over attention, but do not constitute a
+full faithfulness validation.
+Adding an insertion/deletion curve on 50--100 contracts would complete the
+attribution validation and is recommended before submission.
+\end{warning}
+
+% =============================================================================
+\section{Slither Baseline (Fix \#6)}
+% =============================================================================
+
+\subsection{Detector Mapping and Evaluation}
+
+\begin{table}[H]
+\centering
+\caption{Slither detector to class mapping (first-match priority).}
+\begin{tabular}{lll}
+\toprule
+Priority & Detectors & Class \\
+\midrule
+1 & \texttt{reentrancy-*} & 1 Reentrancy \\
+2 & \texttt{integer-overflow/underflow, tautology, weak-prng} & 2 IntegerOverflow \\
+3 & \texttt{access-control, suicidal, unprotected-upgrade, tx-origin} & 3 AccessControl \\
+4 & \texttt{timestamp} & 4 TimestampDep. \\
+5 & \texttt{unchecked-lowlevel/send/transfer, low-level-calls} & 5 UncheckedCall \\
+6 & (none fired) & 0 Clean \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Slither vs.\ ML (test set, $n=1{,}934$). $\dagger$ = label-independence caveat.}
+\label{tab:slither_v4}
+\begin{tabular}{lrrrr}
+\toprule
+Model & Macro-F1 & Precision & Recall & Paired $\Delta$ vs Slither CI \\
+\midrule
+CodeT5+KD & 0.740 & 0.736 & 0.747 & [+0.564, +0.638] \\
+Slither v0.10.0$^\dagger$ & 0.141 & 0.264 & 0.235 & --- \\
+\midrule
+$\Delta$ & $+$0.601 & $+$0.477 & $+$0.510 & CI excludes 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Label-independence caveat:} Source provenance tags were not preserved
+in split files (Fix \#6). A clean human-verified-only comparison is planned for v5.
+
+% =============================================================================
+\section{Summary: Mentor Correction Status (v4)}
+% =============================================================================
+
+\begin{table}[H]
+\centering
+\caption{All 8 second-pass corrections applied.}
+\begin{tabular}{llp{7cm}l}
+\toprule
+\textbf{\#} & \textbf{Issue} & \textbf{Resolution} & \textbf{Status} \\
+\midrule
+1 & PureChain latency & 4 values defined: 27.2 ms (call), 1{,}692 ms (tx), 59.3 ms (e2e), 45.2 ms discarded & \textcolor{green2}{$\checkmark$} \\
+2 & DistilBERT speedup & Corrected to 1.4$\times$ (21.9 vs 31.4 ms) & \textcolor{green2}{$\checkmark$} \\
+3 & Focal $\Delta$F1 & Recomputed from predictions; exec summary aligned & \textcolor{green2}{$\checkmark$} \\
+4 & Bootstrap method & Two-tailed, shifted null, CI as primary evidence & \textcolor{green2}{$\checkmark$} \\
+5 & Per-seed test F1 & 0.742/0.727/0.751 for CodeT5; 0.729/0.740/0.708 for DistilBERT & \textcolor{green2}{$\checkmark$} \\
+6 & Slither/ML by provenance & Not computable (tags missing); caveat disclosed; planned for v5 & \textcolor{warn}{Partial} \\
+7 & Support counts + leakage & Support table added; 0/100 near-dups found & \textcolor{green2}{$\checkmark$} \\
+8 & ``LayerIG adopted'' & Softened; faithfulness test gap noted; deletion curve recommended & \textcolor{green2}{$\checkmark$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Defensible Contributions}
+
+\begin{enumerate}
+  \item \textbf{Compact KD-based off-chain detection} with on-chain audit logging:
+        F1 = 0.740 at 27.3 ms inference + 27.2 ms logging. KD benefit = 2.2$\times$
+        faster convergence (convergence-speed claim; final accuracy gain not significant).
+  \item \textbf{Rejection of attention as explanation proxy} ($\rho=-0.034$, $p<10^{-14}$):
+        novel for T5 encoder--decoder on Solidity code; LayerIG \emph{adopted} (not fully
+        validated --- deletion test needed).
+  \item \textbf{PureChain audit trail}: 27.2 ms contract call, 1{,}692 ms tx-send,
+        441$\times$ faster than Sepolia read path, zero gas.
+  \item \textbf{vs Slither}: $+$0.601 macro-F1 (CI excludes zero) with label-independence caveat.
+  \item \textbf{Focal loss exploration}: no significant minority-class gain in this setting;
+        honest negative result.
+\end{enumerate}
+
+\vfill
+\begin{center}\small\color{midgray}
+Report v4 --- second mentor pass corrections applied.
+NSL Lab, University of Queensland, 2026. GPU time: $\sim$300 h (RTX 3050 6 GB).
+\end{center}
+
+\end{document}

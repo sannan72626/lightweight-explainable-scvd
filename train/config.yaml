@@ -1,0 +1,133 @@
+seed: 42
+
+# Vulnerability classes — order is the canonical label mapping used everywhere.
+# FIX #5: single definition here; all scripts import this list to avoid ordering drift.
+vuln_classes:
+  - Clean              # index 0
+  - Reentrancy         # index 1
+  - IntegerOverflow    # index 2
+  - AccessControl      # index 3
+  - TimestampDependence  # index 4
+  - UncheckedCall      # index 5
+
+num_labels: 6          # must equal len(vuln_classes)
+
+teacher:
+  model_id: "codellama/CodeLlama-7b-hf"
+  fallback_model_id: "bigcode/starcoder2-3b"   # use if QLoRA OOM
+  quantization: "nf4"
+  double_quant: true
+  compute_dtype: "float16"
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: ["q_proj", "v_proj"]
+  optimizer: "adamw_bnb_8bit"
+  lr: 2.0e-4
+  scheduler: "cosine_with_warmup"
+  warmup_steps: 100
+  max_epochs: 10
+  patience: 3                    # early stop on val_f1
+  batch_size: 4
+  grad_accum_steps: 4            # effective batch = 16
+  max_length: 512
+
+student_codet5:
+  model_id: "Salesforce/codet5-small"
+  optimizer: "AdamW"
+  lr: 5.0e-5
+  scheduler: "cosine_with_warmup"
+  warmup_steps: 500
+  max_epochs: 50
+  patience: 5
+  batch_size: 16
+  dropout: 0.1
+  weight_decay: 0.01
+  max_length: 512
+
+student_distilbert:
+  model_id: "distilbert-base-uncased"
+  optimizer: "AdamW"
+  lr: 3.0e-5
+  scheduler: "cosine_with_warmup"
+  warmup_steps: 300
+  max_epochs: 50
+  patience: 5
+  batch_size: 32
+  dropout: 0.1
+  weight_decay: 0.01
+  max_length: 512
+
+# CodeBERT supervised baseline (no KD, alpha=1.0 pure CE)
+student_codebert:
+  model_id: "microsoft/codebert-base"
+  optimizer: "AdamW"
+  lr: 2.0e-5
+  scheduler: "cosine_with_warmup"
+  warmup_steps: 300
+  max_epochs: 50
+  patience: 5
+  batch_size: 16
+  dropout: 0.1
+  weight_decay: 0.01
+  max_length: 512
+
+kd:
+  temperature: 4         # T=4 soft labels (Hinton et al., 2015)
+  alpha: 0.5             # 0.5 CE + 0.5 KD
+  offline: true          # save logits once, train student separately
+
+# FIX #4: SMOTE strategy
+# "embed_only"  — SMOTE on pretrained CLS embeddings; result used for
+#                 embedding-based baselines only (DistilBERT head variant).
+# "weighted_sampler" — WeightedRandomSampler mirrors SMOTE oversampling
+#                      ratios in the tokenizer-based training loop,
+#                      avoiding the synthetic-embedding → source-code gap.
+# Both stages run; they target different parts of the pipeline.
+imbalance:
+  smote_strategy: "embed_only"
+  weighted_sampler: true
+  smote_k_neighbors: 5
+
+ablation:
+  kd_temperatures: [2, 4, 6]
+  cross_chain_test_path: "data/splits_clean/polygon_only"
+  eval_seeds: [42, 123, 456]    # 3-seed inference (for backward compat)
+  training_seeds: [42, 123, 456]  # 3 independent training runs
+
+data:
+  raw_dir: "data/raw"
+  processed_dir: "data/processed"
+  splits_dir: "data/splits_clean"   # clean: MinHash near-dedup, 0 train/test leakage
+  val_size: 0.15
+  test_size: 0.15
+  target_size: 25000           # stop collecting once this many contracts loaded
+  dataset_sources:
+    - name: "paper1_zenodo"
+      url: "https://zenodo.org/record/PLACEHOLDER/dataset.zip"
+      enabled: false           # flip to true when Paper 1 DOI is live
+    # ── HuggingFace: ~50k Slither-audited Ethereum contracts (primary bulk source)
+    - name: "slither_audited"
+      type: "huggingface"
+      hf_repo: "mwritescode/slither-audited-smart-contracts"
+      hf_split: "train"
+      enabled: true
+    # ── GitHub: curated labeled repos
+    - name: "smartbugs_curated"
+      url: "https://github.com/smartbugs/smartbugs-curated"
+      enabled: true
+    - name: "solidifi_benchmark"
+      url: "https://github.com/smartbugs/SolidiFI-benchmark"
+      enabled: true
+    - name: "not_so_smart_contracts"
+      url: "https://github.com/crytic/not-so-smart-contracts"
+      enabled: true
+    - name: "swc_registry"
+      url: "https://github.com/SmartContractSecurity/SWC-registry"
+      enabled: true
+    - name: "sc_vulnerabilities"
+      url: "https://github.com/Messi-Q/Smart-Contract-Dataset"
+      enabled: true
+    - name: "smartbugs_wild"
+      url: "https://github.com/smartbugs/smartbugs-wild"
+      enabled: true
